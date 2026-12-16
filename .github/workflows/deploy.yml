@@ -1,0 +1,25 @@
+# Publishes to Cloudflare Pages (account RB - Technology): main is production, any other branch gets a preview at <branch>.
+# Needs the RB_TECH_CLOUDFLARE_API_TOKEN repo secret (Pages Edit, that account only).
+name: Deploy
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.RB_TECH_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 89df6f43e331ecf1a53e4a8426ad23ff
+        run: npx --yes wrangler@4 pages deploy public --project-name trello-rtl-powerup --branch "$GITHUB_REF_NAME"

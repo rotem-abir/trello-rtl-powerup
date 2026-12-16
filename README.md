@@ -87,6 +87,8 @@
 
 ### Cloudflare Pages setup
 
+GitHub Actions (`.github/workflows/deploy.yml`) deploys every push to the `trello-rtl-powerup` project in the RB - Technology account: `main` is production, `dev` is the stable dev URL. It needs the `RB_TECH_CLOUDFLARE_API_TOKEN` repo secret.
+
 | Setting | Value |
 |---|---|
 | Framework preset | None |
