@@ -1,249 +1,208 @@
-var t = window.TrelloPowerUp.iframe();
-var textInput, saveBtn, statusIcon, editBtn, toolbar, editorControls, editor, savedTextDiv, editorContainer;
-var originalText = ""; // Track the original stored text
+/* RTL editor inside a Trello card. The text is stored in the card (Trello Power-Up storage). */
+const t = window.TrelloPowerUp.iframe();
+const TEXT_KEY = "myRTLText";
 
-const model = {
-    originalText:  "",
-    isEditing: false,
-};
+// Trello allows 4,096 characters per card for everything the Power-Up stores.
+const TRELLO_LIMIT = 4096;
+const RESERVED = 96; // key names and the "hidden" setting
+const MAX_LENGTH = TRELLO_LIMIT - RESERVED;
+const WARN_LENGTH = 3500;
 
-const vm = {
-    editorContainer,
-    editor,
-    toolbar,
-    textInput,
-    editorControls,
-    saveBtn,
-    statusIcon,
-    editBtn,
-    savedTextDiv,
+// Only plain formatting is stored and shown, never attributes.
+const ALLOWED_TAGS = new Set(["P", "DIV", "BR", "H1", "H2", "H3", "H4", "H5", "H6", "B", "STRONG", "I", "EM", "UL", "OL", "LI"]);
+const DROPPED_TAGS = new Set(["SCRIPT", "STYLE", "TEMPLATE", "IFRAME", "OBJECT", "SVG", "MATH", "TITLE", "NOSCRIPT", "TEXTAREA", "SELECT"]);
 
-    init: function () {
-        vm.cacheElements();
-        vm.bindEvents();
-        vm.loadStoredText();
-    },
-
-    cacheElements: function () {
-        vm.elements = {
-            editorContainer: document.getElementById("container"),
-            editor: document.getElementById("editor"),
-            toolbar: document.getElementById("toolbar"),
-            textInput: document.getElementById("text-input"),
-            editorControls: document.getElementById("editor-controls"),
-            saveBtn: document.getElementById("saveBtn"),
-            statusIcon: document.getElementById("statusIcon"),
-            editBtn: document.getElementById("editBtn"),
-            savedTextDiv: document.getElementById("savedText") || vm.createSavedTextDiv(),    
-        }
-    }
-};
-
-const view = {
-
-};
-
-document.querySelectorAll('#toolbar [data-cmd]').forEach(btn=>{
-    btn.addEventListener('click', e=>{
-      const cmd = e.currentTarget.dataset.cmd;
-      if (cmd === 'emoji') {
-        const sel = getSelection(); if (!sel.rangeCount) return;
-        const r = sel.getRangeAt(0); r.deleteContents();
-        r.insertNode(document.createTextNode('🙂')); r.collapse(false);
+function cleanInto(source, target) {
+  source.childNodes.forEach((node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      target.appendChild(document.createTextNode(node.data));
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      const tag = node.tagName.toUpperCase();
+      if (DROPPED_TAGS.has(tag)) return;
+      if (ALLOWED_TAGS.has(tag)) {
+        const copy = document.createElement(tag);
+        cleanInto(node, copy);
+        target.appendChild(copy);
       } else {
-        document.execCommand(cmd, false, null);
+        cleanInto(node, target); // keep the text, drop the tag
       }
-      textInput.focus();
-    });
+    }
   });
-
-// Heading picker
-(function () {
-  const toggle = document.getElementById('heading-toggle');
-  const menu   = document.getElementById('heading-menu');
-  if (!toggle || !menu) return;
-
-  function openMenu() {
-    menu.hidden = false;
-    toggle.setAttribute('aria-expanded', 'true');
-    var container = document.getElementById('container');
-    var extraHeight = (container ? container.scrollHeight : 100) + 200;
-    t.sizeTo(extraHeight).done();
-  }
-
-  function closeMenu() {
-    menu.hidden = true;
-    toggle.setAttribute('aria-expanded', 'false');
-    t.sizeTo('#container').done();
-  }
-
-  toggle.addEventListener('click', function (e) {
-    e.stopPropagation();
-    menu.hidden ? openMenu() : closeMenu();
-  });
-
-  menu.querySelectorAll('[data-block]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      const tag = btn.dataset.block;
-      textInput && textInput.focus();
-      document.execCommand('formatBlock', false, tag === 'p' ? '<p>' : '<' + tag + '>');
-      closeMenu();
-      textInput && textInput.focus();
-    });
-  });
-
-  // Ctrl+Alt+0-6 shortcuts
-  const blockMap = { 0:'p', 1:'h1', 2:'h2', 3:'h3', 4:'h4', 5:'h5', 6:'h6' };
-  document.addEventListener('keydown', function (e) {
-    if (!e.ctrlKey || !e.altKey) return;
-    const tag = blockMap[e.key];
-    if (!tag) return;
-    e.preventDefault();
-    textInput && textInput.focus();
-    document.execCommand('formatBlock', false, tag === 'p' ? '<p>' : '<' + tag + '>');
-  });
-
-  document.addEventListener('click', closeMenu);
-  menu.addEventListener('click', function (e) { e.stopPropagation(); });
-})();
-
-function onReady(fn) {
-    if (document.readyState !== 'loading') { fn(); } else { document.addEventListener('DOMContentLoaded', fn); }
 }
 
-onReady(function () {
-    // Store elements in variables once
-    textInput = document.getElementById("text-input");
-    saveBtn = document.getElementById("saveBtn");
-    statusIcon = document.getElementById("statusIcon");
-    editBtn = document.getElementById("editBtn");
-    toolbar = document.getElementById("toolbar");
-    editorControls = document.getElementById("editor-controls");
-    editor = document.getElementById("editor");
-    editorContainer = document.getElementById("container");
-    savedTextDiv = document.getElementById("savedText");
+// DOMParser never runs scripts or loads images.
+function sanitize(html) {
+  const parsed = new DOMParser().parseFromString(String(html || ""), "text/html");
+  const box = document.createElement("div");
+  cleanInto(parsed.body, box);
+  return box.innerHTML;
+}
 
-    // Attach event listeners
-    editBtn.addEventListener("click", switchToEditMode);
-    
-    document.addEventListener("keydown", function (event) {
-        if (event.ctrlKey && event.key === "Enter") {
-            event.preventDefault();
-            saveBtn.click(); // Trigger save button
-        }
-    });
-    
-    // Load stored text from Trello
-    t.get("card", "shared", "myRTLText").then(function (storedText) {
-        if (storedText) {
-            originalText = storedText;
-            statusIcon.textContent = "✅";
-            statusIcon.style.color = "green";
+const storedLength = (html) => JSON.stringify(html).length;
 
-            toolbar.style.display = "none";
-            editorControls.style.display = "none";
-            editor.classList.add("saved-mode");
-            textInput.style.display = "none";
+const $ = (id) => document.getElementById(id);
+const container = $("container");
+const editor = $("editor");
+const toolbar = $("toolbar");
+const textInput = $("text-input");
+const editorControls = $("editor-controls");
+const saveBtn = $("saveBtn");
+const cancelBtn = $("cancelBtn");
+const editBtn = $("editBtn");
+const status = $("status");
+const savedText = $("savedText");
+const headingToggle = $("heading-toggle");
+const headingMenu = $("heading-menu");
 
-            if (!savedTextDiv) {
-                savedTextDiv = document.createElement("div");
-                savedTextDiv.id = "savedText";
-                savedTextDiv.classList.add("savedText");
-                editor.appendChild(savedTextDiv);
-            }
-            savedTextDiv.addEventListener("click", switchToEditMode);
-            savedTextDiv.innerHTML = storedText;
-            savedTextDiv.style.display = "block"; // Ensure visibility
-            editor.style.display = "block"; // Ensure editor is shown
+let originalText = "";
+let saving = false;
 
-            requestAnimationFrame(function () { adjustIframeSize(); });
-        } else {
-            statusIcon.textContent = "❌";
-            statusIcon.style.color = "red";
-        }
-    });
+const resize = () => t.sizeTo("#container").done();
 
-    // Detect text changes, mark as unsaved (Red X)
-    textInput.addEventListener("input", function () {
-        statusIcon.textContent = "❌";
-        statusIcon.style.color = "red";
-        autoResize();
-    });
+function setStatus(text, isError) {
+  status.textContent = text;
+  status.classList.toggle("is-error", Boolean(isError));
+}
 
-    // Clicking the red X reverts changes
-    statusIcon.addEventListener("click", function () {
-        if (statusIcon.textContent === "❌") {
-            textInput.innerHTML = originalText || "";
-            statusIcon.textContent = "✅";
-            statusIcon.style.color = "green";
-            autoResize();
-        }
-    });
+function showLength() {
+  const length = storedLength(sanitize(textInput.innerHTML));
+  if (length > MAX_LENGTH) {
+    setStatus(`Too long to save: ${length} of ${MAX_LENGTH} characters, including formatting`, true);
+  } else if (length > WARN_LENGTH) {
+    setStatus(`${length} of ${MAX_LENGTH} characters, including formatting`);
+  } else {
+    setStatus("");
+  }
+}
 
-    // Save text to Trello
-    saveBtn.addEventListener("click", async function () {
-        const html = textInput.innerHTML;
-        await t.set("card", "shared", "myRTLText", html);
+function showSaved() {
+  const hasText = Boolean(originalText);
+  savedText.innerHTML = originalText;
+  savedText.style.display = hasText ? "block" : "none";
+  editor.style.display = hasText ? "block" : "none";
+  editor.classList.add("saved-mode");
+  toolbar.style.display = "none";
+  textInput.style.display = "none";
+  editorControls.style.display = "none";
+  editBtn.style.display = "block";
+  requestAnimationFrame(resize);
+}
 
-        originalText = html;
-        statusIcon.textContent = "✅";
-        statusIcon.style.color = "green";
+function showEditor() {
+  editor.classList.remove("saved-mode");
+  editor.style.display = "block";
+  toolbar.style.display = "flex";
+  textInput.style.display = "block";
+  editorControls.style.display = "block";
+  editBtn.style.display = "none";
+  savedText.style.display = "none";
+  textInput.innerHTML = originalText;
+  showLength();
+  textInput.focus();
+  requestAnimationFrame(resize);
+}
 
-        editor.classList.add("saved-mode");
-        editorControls.style.display = "none"; // Hide Save & Icon
-        editBtn.style.display = "block";
-        toolbar.style.display = "none";
-        textInput.style.display = "none";
+async function save() {
+  if (saving || editorControls.style.display !== "block") return;
+  const html = textInput.textContent.trim() ? sanitize(textInput.innerHTML) : "";
+  if (storedLength(html) > MAX_LENGTH) {
+    showLength();
+    resize();
+    return;
+  }
+  saving = true;
+  saveBtn.disabled = cancelBtn.disabled = true;
+  textInput.contentEditable = "false"; // nothing typed while saving can get lost
+  setStatus("Saving…");
+  try {
+    await t.set("card", "shared", TEXT_KEY, html);
+    originalText = html;
+    setStatus("");
+    showSaved();
+  } catch (error) {
+    console.error("RTL Power-Up: saving failed", error);
+    setStatus("Not saved. Your text is still here: copy it before you close the card, then try again.", true);
+    resize();
+  } finally {
+    saving = false;
+    saveBtn.disabled = cancelBtn.disabled = false;
+    textInput.contentEditable = "true";
+  }
+}
 
-        if (!savedTextDiv) {
-            savedTextDiv = document.createElement("div");
-            savedTextDiv.id = "savedText";
-            savedTextDiv.classList.add("savedText");
-            editor.appendChild(savedTextDiv);
-        }
+/* Toolbar */
+toolbar.querySelectorAll("[data-cmd]").forEach((button) => {
+  button.addEventListener("click", () => {
+    textInput.focus();
+    if (button.dataset.cmd === "emoji") document.execCommand("insertText", false, "🙂");
+    else document.execCommand(button.dataset.cmd, false, null);
+  });
+});
 
-        savedTextDiv.innerHTML = html;
-        savedTextDiv.style.display = "block";
-        savedTextDiv.addEventListener("click", switchToEditMode);
+function setBlock(tag) {
+  textInput.focus();
+  document.execCommand("formatBlock", false, `<${tag}>`);
+}
 
-        adjustIframeSize();
-    });
+function openMenu() {
+  headingMenu.hidden = false;
+  headingToggle.setAttribute("aria-expanded", "true");
+  t.sizeTo(container.scrollHeight + 200).done();
+}
 
-    function switchToEditMode() {
-        editor.style.display = "block";
-        toolbar.style.display = "flex";
-        editBtn.style.display = "none";
-        editorControls.style.display = "block";
-        textInput.style.display = "block";
-        textInput.innerHTML = originalText;
-        textInput.focus();
+function closeMenu() {
+  if (headingMenu.hidden) return;
+  headingMenu.hidden = true;
+  headingToggle.setAttribute("aria-expanded", "false");
+  resize();
+}
 
-        if (savedTextDiv) {
-            savedTextDiv.style.display = "none";
-        }
+headingToggle.addEventListener("click", (event) => {
+  event.stopPropagation();
+  if (headingMenu.hidden) openMenu();
+  else closeMenu();
+});
+headingMenu.addEventListener("click", (event) => event.stopPropagation());
+headingMenu.querySelectorAll("[data-block]").forEach((button) => {
+  button.addEventListener("click", () => {
+    setBlock(button.dataset.block);
+    closeMenu();
+  });
+});
+document.addEventListener("click", closeMenu);
 
-        editor.classList.remove("saved-mode");
+/* Editing */
+document.addEventListener("keydown", (event) => {
+  if (!event.ctrlKey) return;
+  if (event.key === "Enter") {
+    event.preventDefault();
+    save();
+  } else if (event.altKey && /^[0-6]$/.test(event.key)) {
+    event.preventDefault();
+    setBlock(event.key === "0" ? "p" : `h${event.key}`);
+  }
+});
 
-        requestAnimationFrame(() => {
-            textInput.style.height = "auto";
-            textInput.style.height = textInput.scrollHeight + "px";
-            adjustIframeSize();
-        });
-    }
+textInput.addEventListener("input", () => {
+  showLength();
+  resize();
+});
 
-    function adjustIframeSize(newHeight = null) {
-        if (newHeight) {
-            t.sizeTo(newHeight).done();
-        } else {
-            t.sizeTo('#container').done();
-        }
-    }
+// Word and websites bring fonts, colours and sizes along: take the text only.
+function insertPlain(event, data) {
+  event.preventDefault();
+  const text = data ? data.getData("text/plain") : "";
+  if (text) document.execCommand("insertText", false, text);
+}
+textInput.addEventListener("paste", (event) => insertPlain(event, event.clipboardData));
+textInput.addEventListener("drop", (event) => insertPlain(event, event.dataTransfer));
 
-    function autoResize() {
-        textInput.style.height = "auto";
-        textInput.style.height = textInput.scrollHeight + "px";
-        t.sizeTo("#container").done();
-    }
+saveBtn.addEventListener("click", save);
+cancelBtn.addEventListener("click", showSaved);
+editBtn.addEventListener("click", showEditor);
+savedText.addEventListener("click", showEditor);
 
-    textInput.addEventListener("input", autoResize);
+t.get("card", "shared", TEXT_KEY).then((stored) => {
+  originalText = sanitize(stored);
+  showSaved();
 });

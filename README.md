@@ -9,7 +9,7 @@
 - Keeps the regular Trello description untouched
 - Works per-board
 - Storing data via Trello Power-Up storage
-- Zero tracking, zero external APIs
+- Zero tracking, no external services besides Trello's own script
 - Your data is yours: 100% client-side
 
 
@@ -38,9 +38,9 @@
 
 (B) Click "Edit" and add your Right-to-Left text
 
-(C) In editing mode, clicking the red "X" cancel text edits
+(C) "Save" (or Ctrl+Enter) stores the text in the card, "Cancel" discards your edits
 
-(D) Green "V" indicates no changes
+(D) "Hide RTL Editor" / "Show RTL Editor" in the card menu hides or shows the section for this card
 
 ![alt text](docs/v010-m.jpg)
 
@@ -49,13 +49,14 @@
 
 1. The power-up is working only on the browser (desktop and mobile).
 2. No native app support but: on the app you can't see your RTL texts, yet they didn't disappear! they are still there, but visible/editable only via browser.
-3. The editor is still plan - hopefully be upgraded to rich text in the future. ***FIXED. will appear in next release v0.1.1***
+3. At most about 4,000 characters per card, including formatting. The editor tells you when a text is too long to save.
+4. Pasting keeps the text only, not fonts, colours or links.
 
 ## Privacy
 
-1. The power up does not have access to your data.
+1. Your text is stored in Trello. Everybody who can see the card can see it. I cannot.
 2. It saves a key-value in Trello’s Power-Up data (pluginData) store
-3. If you disable the power up, you can still keep the power up data
+3. If you disable the power up, you can still keep the power up data, unless you choose to delete it in the Trello dialog
 4. Once you enable the power up, your data will appear on your cards
 5. There is no liability for your stored data, as the power up is working properly at the time of writing this.
 6. Check out the [Privacy Policy](docs/privacy.md).
@@ -113,8 +114,8 @@ Do **not** point a Trello iframe connector at `https://127.0.0.1` or `https://lo
 
 ### Production workflow
 
-1. Work on `main`
-2. Push to `origin/main` when ready
+1. Merge `dev` into `main` when validated
+2. Push to `origin/main`
 3. Cloudflare auto-deploys to `https://trello-rtl-powerup.pages.dev/`
 4. Production Trello Power-Up uses the production URL above
 

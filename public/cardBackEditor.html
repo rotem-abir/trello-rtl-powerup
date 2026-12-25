@@ -1,17 +1,16 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <title>RTL Editor</title>
   <link rel="stylesheet" href="rtl-editor.css">
 </head>
 <body>
-  <title>RTL Power-Up</title>
   <div id="container">
     <div id="editor">
       <div id="toolbar">
         <div id="heading-picker">
-          <button id="heading-toggle" aria-haspopup="true" aria-expanded="false">Aa <span class="caret">▾</span></button>
+          <button id="heading-toggle" aria-label="Text style" aria-haspopup="true" aria-expanded="false">Aa <span class="caret">▾</span></button>
           <div id="heading-menu" role="menu" hidden>
             <button data-block="p"    role="menuitem">Normal text<span class="shortcut">Ctrl+Alt+0</span></button>
             <button data-block="h1"   role="menuitem">Heading 1<span class="shortcut">Ctrl+Alt+1</span></button>
@@ -19,18 +18,20 @@
           </div>
         </div>
         <div class="toolbar-sep"></div>
-        <button data-cmd="bold"><b>B</b></button>
-        <button data-cmd="italic"><em>I</em></button>
-        <button data-cmd="insertUnorderedList">•</button>
-        <button data-cmd="emoji">🙂</button>
+        <button data-cmd="bold" aria-label="Bold"><b>B</b></button>
+        <button data-cmd="italic" aria-label="Italic"><em>I</em></button>
+        <button data-cmd="insertUnorderedList" aria-label="List">•</button>
+        <button data-cmd="emoji" aria-label="Smiley">🙂</button>
       </div>
       
-      <div id="text-input" contenteditable="true" dir="rtl"></div>
+      <div id="text-input" contenteditable="true" dir="rtl" role="textbox" aria-multiline="true" aria-label="Right-to-left text"></div>
+      <div id="savedText"></div>
 
     </div>
     <div id="editor-controls">
       <button id="saveBtn">Save</button>
-      <span id="statusIcon">❌</span>
+      <button id="cancelBtn">Cancel</button>
+      <span id="status" role="status"></span>
     </div>
 
     <button id="editBtn">Edit</button>
